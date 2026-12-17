@@ -380,6 +380,11 @@ vim.api.nvim_create_user_command("LspMn", function(opts)
     {
       name = "Workspace symbols",
       cmd = function()
+        -- clice caps workspace/symbol at 100 results, so it gets a picker over its whole index
+        local client = clice.client(bufnr)
+        if client then
+          return clice.workspace_symbols(client)
+        end
         local make_entry = require("telescope.make_entry")
         local default_maker = make_entry.gen_from_lsp_symbols({ show_line = true })
         require("telescope.builtin").lsp_workspace_symbols({

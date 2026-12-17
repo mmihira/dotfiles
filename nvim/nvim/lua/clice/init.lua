@@ -1,6 +1,6 @@
 -- clice (https://github.com/clice-io/clice) support: the extension requests of its upstream
 -- Neovim config (editors/nvim/lsp/clice.lua, v1.2.0), plus the cpplsp tools rebuilt on clice:
--- source/header switch, module dependents, buffer info and reindex.
+-- source/header switch, module dependents, buffer info, reindex and workspace symbols.
 local M = {}
 
 -- Prefer clice on PATH, else the unpacked release.
@@ -390,6 +390,121 @@ M.handlers = restarts
     }
   or {}
 
+-- Kinds the symbol picker lists: the type and function names one searches for.
+local SYMBOL_KINDS = { Struct = true, Class = true, Union = true, Enum = true, Function = true, Method = true }
+
+-- Per project root: the picker's entries, the index stamp they were read at, and whether a
+-- reload is running.
+local symbol_cache = {}
+
+-- Modification time of the index database, which changes whenever clice writes to the index.
+-- nil when the layout (.clice/cache/v<N>/index/<configuration>/index.mdb) is not found, which
+-- disables caching.
+local function index_stamp(root)
+  local stamp
+  for _, path in ipairs(vim.fn.glob(root .. "/.clice/cache/*/index/*/index.mdb", false, true)) do
+    local stat = vim.uv.fs_stat(path)
+    if stat then
+      stamp = math.max(stamp or 0, stat.mtime.sec * 1e9 + stat.mtime.nsec)
+    end
+  end
+  return stamp
+end
+
+-- Reads the project's symbols from `clice query symbol-search` (about 2 s on ove, nearly all of
+-- it in the clice process; decoding takes about 0.1 s) and caches them.
+local function load_symbols(client, on_entries)
+  local root = client.config.root_dir
+  local cache = symbol_cache[root] or {}
+  symbol_cache[root] = cache
+  if cache.loading then
+    return
+  end
+  cache.loading = true
+  local stamp = index_stamp(root)
+  run_cli(client, { "query", "symbol-search", "--limit", "100000000" }, function(answer)
+    local prefix = root .. "/"
+    local entries = {}
+    for _, symbol in ipairs(answer.result and answer.result.symbols or {}) do
+      if SYMBOL_KINDS[symbol.kind] and vim.startswith(symbol.file, prefix) then
+        entries[#entries + 1] = {
+          kind = symbol.kind,
+          name = symbol.name,
+          container = symbol.container,
+          file = symbol.file,
+          relative = symbol.file:sub(#prefix + 1),
+          line = symbol.line,
+        }
+      end
+    end
+    cache.entries, cache.stamp, cache.loading = entries, stamp, false
+    if on_entries then
+      on_entries(entries)
+    end
+  end)
+  -- run_cli reports a failure without calling back; let the next open retry
+  vim.defer_fn(function()
+    cache.loading = false
+  end, 30000)
+end
+
+-- Struct, class, enum and function definitions in the project, fuzzy-matched by name.
+-- `workspace/symbol` can't serve a local fuzzy picker: clice answers at most 100 symbols per
+-- query, so the picker lists clice's whole index instead. Symbols outside the project root
+-- (libc++, packages, the SDK) are left out. Once loaded, the list opens at once; when the index
+-- has changed since (clice reindexes on save) it is reloaded in the background, so a symbol
+-- added since the last load shows from the next open.
+function M.workspace_symbols(client)
+  local root = client.config.root_dir
+  local cached = symbol_cache[root]
+
+  local function pick(entries)
+    local pickers = require("telescope.pickers")
+    local finders = require("telescope.finders")
+    local conf = require("telescope.config").values
+    local entry_display = require("telescope.pickers.entry_display")
+    local displayer = entry_display.create({
+      separator = "  ",
+      items = { { width = 8 }, { width = 40 }, { width = 36 }, { remaining = true } },
+    })
+    pickers
+      .new({}, {
+        prompt_title = ("Symbols (%d)"):format(#entries),
+        finder = finders.new_table({
+          results = entries,
+          entry_maker = function(symbol)
+            return {
+              value = symbol,
+              ordinal = symbol.name,
+              filename = symbol.file,
+              lnum = symbol.line,
+              display = function()
+                return displayer({
+                  { symbol.kind, "TelescopeResultsIdentifier" },
+                  { symbol.name, "TelescopeResultsFunction" },
+                  { symbol.container or "", "TelescopeResultsComment" },
+                  { symbol.relative .. ":" .. symbol.line, "TelescopeResultsLineNr" },
+                })
+              end,
+            }
+          end,
+        }),
+        sorter = conf.generic_sorter({}),
+        previewer = false,
+      })
+      :find()
+  end
+
+  if not (cached and cached.entries) then
+    return load_symbols(client, pick)
+  end
+  pick(cached.entries)
+  local stamp = index_stamp(root)
+  if not stamp or stamp ~= cached.stamp then
+    load_symbols(client)
+  end
+end
+
 function M.on_attach(client, bufnr)
   local function command(name, fn, opts)
     vim.api.nvim_buf_create_user_command(bufnr, name, fn, vim.tbl_extend("keep", opts or {}, { desc = name }))
@@ -426,6 +541,9 @@ function M.on_attach(client, bufnr)
   command("CliceBufferInfo", function()
     M.buffer_info(client, bufnr)
   end, { desc = "Show clice's compile command and index records for this buffer" })
+  command("CliceSymbols", function()
+    M.workspace_symbols(client)
+  end, { desc = "Fuzzy-find a struct, class, enum or function in the project" })
   command("CliceReindex", function()
     M.reindex(client)
   end, { desc = "Regenerate the compile database and bring the clice index up to date" })
