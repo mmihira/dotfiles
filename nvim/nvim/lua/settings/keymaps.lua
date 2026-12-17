@@ -50,33 +50,6 @@ keymap(
 	{ noremap = true, silent = true }
 )
 
-vim.api.nvim_create_user_command("Pcm", function()
-	-- Find only the cpplsp client
-	local clients = vim.lsp.get_clients({ name = "cpplsp" })
-	if #clients == 0 then
-		vim.notify("cpplsp: no active client", vim.log.levels.WARN)
-		return
-	end
-
-	local params = {
-		textDocument = vim.lsp.util.make_text_document_params(),
-	}
-
-	-- Only send the request to the cpplsp client
-	clients[1].request("cpplsp/buildPcm", params, function(err, result)
-		if err then
-			vim.notify("cpplsp: PCM build failed (RPC error): " .. tostring(err), vim.log.levels.ERROR)
-			return
-		end
-		if result and result.status == "success" then
-			vim.notify("cpplsp: PCM built successfully -> " .. result.pcm_path, vim.log.levels.INFO)
-		else
-			local msg = result and result.error or "unknown error"
-			vim.notify("cpplsp: PCM build failed: " .. msg, vim.log.levels.WARN)
-		end
-	end)
-end, { desc = "Build PCM for the current C++ module" })
-
 -- Neotree
 keymap("n", "<leader>nn", ":NOpen<CR>", opts)
 -- keymap("n", "<leader>nn", "<CMD>Neotree position=float toggle=true reveal_force_cwd=true<CR>", opts)

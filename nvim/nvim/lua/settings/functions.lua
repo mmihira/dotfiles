@@ -347,6 +347,21 @@ vim.api.nvim_create_user_command("Make", function(opts)
 end, { nargs = 0 })
 
 vim.api.nvim_create_user_command("LspMn", function(opts)
+  local clice = require("clice")
+  local bufnr = vim.api.nvim_get_current_buf()
+  -- Runs fn with the clice client serving this buffer. C++ tooling is clice-only; cpplsp is
+  -- kept only as a plain language server for projects without a clice.toml.
+  local function with_clice(fn)
+    return function()
+      local client = clice.client(bufnr)
+      if not client then
+        vim.notify("clice is not serving this buffer", vim.log.levels.WARN)
+        return
+      end
+      fn(client)
+    end
+  end
+
   require("menu").open({
     {
       name = "Document symbols",
@@ -384,64 +399,11 @@ vim.api.nvim_create_user_command("LspMn", function(opts)
       rtxt = "w",
     },
     {
-      name = "LSP UI",
-      cmd = function()
-        vim.cmd("Cpplsp")
-      end,
-      rtxt = "s",
-    },
-    {
-      name = "LSP Ast",
-      cmd = function()
-        require("cpplsp.ast_inspect").open()
-      end,
-      rtxt = "a",
-    },
-    {
-      name = "LSP Init",
-      cmd = function()
-        local clients = vim.lsp.get_clients({ bufnr = 0, name = "cpplsp" })
-        if #clients == 0 then
-          vim.notify("cpplsp not attached", vim.log.levels.ERROR)
-          return
-        end
-        clients[1]:request("cpplsp/reinit", vim.NIL, function(err, result)
-          if err then
-            vim.notify("reinit failed: " .. vim.inspect(err), vim.log.levels.ERROR)
-          else
-            vim.notify("reinit triggered")
-          end
-        end)
-      end,
-      rtxt = "i",
-    },
-    {
-      name = "LSP Clay",
-      cmd = function()
-        vim.api.nvim_command(":CpplspClayHoverGraph")
-      end,
-      rtxt = "cl",
-    },
-    {
       name = "LSP Restart",
       cmd = function()
         vim.cmd("lsp restart")
       end,
       rtxt = "r",
-    },
-    {
-      name = "LSP Buffer Info",
-      cmd = function()
-        vim.api.nvim_command(":CpplspBufferInfo")
-      end,
-      rtxt = "p",
-    },
-    {
-      name = "LSP Artifact Registry",
-      cmd = function()
-        vim.api.nvim_command(":CpplspArtifactRegistry")
-      end,
-      rtxt = "ag",
     },
     {
       name = "LSP Logs",
@@ -459,46 +421,53 @@ vim.api.nvim_create_user_command("LspMn", function(opts)
       rtxt = "g",
     },
     {
-      name = "LSP Sync Buffer",
-      cmd = function()
-        vim.api.nvim_command(":CpplspSyncActiveBuffer")
-      end,
-      rtxt = "y",
+      name = "Clice Reindex",
+      cmd = with_clice(function(client)
+        clice.reindex(client)
+      end),
+      rtxt = "i",
     },
     {
-      name = "LSP Time Trace",
+      name = "Clice Buffer Info",
+      cmd = with_clice(function(client)
+        clice.buffer_info(client, bufnr)
+      end),
+      rtxt = "p",
+    },
+    {
+      name = "Clice Compile Context",
+      cmd = with_clice(function(client)
+        clice.switch_context(client, bufnr)
+      end),
+      rtxt = "cx",
+    },
+    {
+      name = "Clice Dependents",
+      cmd = with_clice(function(client)
+        clice.dependents(client, bufnr)
+      end),
+      rtxt = "md",
+    },
+    {
+      name = "Clice Logs",
       cmd = function()
-        vim.api.nvim_command(":CpplspFtimeTrace")
+        require("clice.logs").open()
+      end,
+      rtxt = "cl",
+    },
+    {
+      name = "Time Trace",
+      cmd = function()
+        require("cpptools.ftime_trace").open()
       end,
       rtxt = "tr",
     },
     {
-      name = "LSP Build Order",
+      name = "Module Build Order",
       cmd = function()
-        vim.api.nvim_command(":CpplspModuleBuildOrder")
+        require("cpptools.module_build_order").show()
       end,
       rtxt = "bo",
-    },
-    {
-      name = "LSP Compile Env Script",
-      cmd = function()
-        vim.api.nvim_command(":CpplspCompileCommands")
-      end,
-      rtxt = "ce",
-    },
-    {
-      name = "LSP Web Ui",
-      cmd = function()
-        vim.api.nvim_command(":CpplspGraphChrome")
-      end,
-      rtxt = "eui",
-    },
-    {
-      name = "LSP Module Dependents",
-      cmd = function()
-        vim.api.nvim_command(":CpplspModuleDependents")
-      end,
-      rtxt = "md",
     },
     {
       name = "Entity Templates",
@@ -506,13 +475,6 @@ vim.api.nvim_create_user_command("LspMn", function(opts)
         vim.api.nvim_command(":CmpTemplaterGenerate")
       end,
       rtxt = "ct",
-    },
-    {
-      name = "Reload Spec Entry",
-      cmd = function()
-        vim.api.nvim_command(":CpplspHotReloadSpec")
-      end,
-      rtxt = "ht",
     },
     -- {
     -- 	name = "Dll codegen",
