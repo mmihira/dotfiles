@@ -587,9 +587,18 @@ vim.api.nvim_create_user_command("GitMn", function(opts)
       rtxt = "d",
     },
     {
-      name = "Reset Hunk",
-      cmd = require("gitsigns").reset_hunk,
-      rtxt = "w",
+      name = "Continue Claude conversation",
+      cmd = function()
+        require("scripts/claude_sessions").pick()
+      end,
+      rtxt = "c",
+    },
+    {
+      name = "Restart Claude session",
+      cmd = function()
+        require("scripts/claude_sessions").restart()
+      end,
+      rtxt = "r",
     },
     {
       name = "Preview Hunk",

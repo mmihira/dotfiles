@@ -99,10 +99,22 @@ keymap("n", "<leader>s", ":GitMn<CR>", opts)
 _G._ai_tool = _G._ai_tool or nil
 
 vim.keymap.set("n", "<c-,>", function()
+	local claude_sessions = require("scripts/claude_sessions")
 	if _G._ai_tool then
+		claude_sessions.adopt()
 		require("sidekick.cli").toggle({ name = _G._ai_tool, focus = true })
 	else
-		vim.ui.select({ "claude", "codex", "copilot", "gemini" }, { prompt = "Select AI tool: " }, function(choice)
+		-- this directory's resumed conversations (claude_*) follow plain claude, by their Claude name
+		local choices, titles = { "claude" }, {}
+		for _, running in ipairs(claude_sessions.running_tools()) do
+			choices[#choices + 1] = running.tool
+			titles[running.tool] = running.title
+		end
+		vim.list_extend(choices, { "codex", "copilot", "gemini" })
+		local function format(choice)
+			return titles[choice] and ("%s  %s"):format(choice, titles[choice]) or choice
+		end
+		vim.ui.select(choices, { prompt = "Select AI tool: ", format_item = format }, function(choice)
 			if choice then
 				_G._ai_tool = choice
 				require("sidekick.cli").toggle({ name = _G._ai_tool, focus = true })

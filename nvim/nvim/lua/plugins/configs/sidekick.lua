@@ -25,6 +25,10 @@ sidekick.setup({
 		tools = {
 			claude = {
 				cmd = { "/Users/mihira/.local/bin/claude"},
+				-- not the Claudes in a resumed conversation's own claude_* session (scripts/claude_sessions)
+				is_proc = function(_, proc)
+					return require("scripts/claude_sessions").is_plain_claude(proc)
+				end,
 				url = "https://github.com/anthropics/claude-code",
 			},
 			codex = {

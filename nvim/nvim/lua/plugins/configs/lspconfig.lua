@@ -56,7 +56,51 @@ vim.lsp.config("ts_ls", defaultconfig)
 vim.lsp.enable("ts_ls")
 
 -- C++ LSPs
---
+-- A clice config opts the project into clice instead of cpplsp/clangd.
+local clice_filetypes = { "c", "cpp", "cppm" }
+local function clice_root(bufnr)
+	if not vim.tbl_contains(clice_filetypes, vim.bo[bufnr].filetype) then
+		return
+	end
+	return vim.fs.root(bufnr, function(name, path)
+		return (name == "clice.toml" and vim.fn.filereadable(path .. "/clice.toml") == 1)
+			or (name == ".clice" and vim.fn.filereadable(path .. "/.clice/config.toml") == 1)
+	end)
+end
+
+local function without_clice(markers)
+	return function(bufnr, on_dir)
+		if not clice_root(bufnr) then
+			on_dir(vim.fs.root(bufnr, markers))
+		end
+	end
+end
+
+-- Based on https://github.com/clice-io/clice/blob/main/editors/nvim/doc/clice.lua
+local clice_executable = vim.fn.exepath("clice")
+if clice_executable == "" then
+	clice_executable = vim.fn.expand("~/c/tools/clice-1.2.0/bin/clice")
+end
+local cliceconfig = vim.tbl_deep_extend("force", lsplib.mk_config(), {
+	cmd = { clice_executable, "serve" },
+	filetypes = clice_filetypes,
+	root_dir = function(bufnr, on_dir)
+		local root = clice_root(bufnr)
+		if root then
+			on_dir(root)
+		end
+	end,
+	capabilities = {
+		offsetEncoding = { "utf-8" },
+		textDocument = { completion = { editsNearCursor = true } },
+	},
+})
+-- mk_config's `init_options = {}` is sent as the JSON array `[]`, and clice refuses to serve
+-- anything unless initializationOptions is an object.
+cliceconfig.init_options = vim.empty_dict()
+vim.lsp.config("clice", cliceconfig)
+vim.lsp.enable("clice")
+
 local cpplspconfig = vim.tbl_deep_extend("force", lsplib.mk_config(), {
 	capabilities = {
 		offsetEncoding = { "utf-8", "utf-16" },
@@ -68,7 +112,7 @@ local cpplspconfig = vim.tbl_deep_extend("force", lsplib.mk_config(), {
 	},
 	cmd = { "/Users/mihira/c/cpplsp/build/macosx/arm64/release/cpplsp", "--lsp" },
 	filetypes = { "c", "cpp", "cc", "cxx", "h", "hpp", "hh", "hxx", "cppm" },
-	root_markers = { "xmake.lua", "CMakeLists.txt", ".git" },
+	root_dir = without_clice({ "xmake.lua", "CMakeLists.txt", ".git" }),
 })
 vim.lsp.config("cpplsp", cpplspconfig)
 vim.lsp.enable("cpplsp")
@@ -92,7 +136,7 @@ cppconfig = vim.tbl_deep_extend("force", cppconfig, {
 	keys = {
 		{ "<leader>ch", "<cmd>ClangdSwitchSourceHeader<cr>", desc = "Switch Source/Header (C/C++)" },
 	},
-	root_markers = {
+	root_dir = without_clice({
 		".clangd",
 		".clang-tidy",
 		".clang-format",
@@ -100,7 +144,7 @@ cppconfig = vim.tbl_deep_extend("force", cppconfig, {
 		"compile_flags.txt",
 		"configure.ac",
 		".git",
-	},
+	}),
 	capabilities = {
 		offsetEncoding = { "utf-8", "utf-16" },
 		textDocument = {
